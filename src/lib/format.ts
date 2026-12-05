@@ -1,5 +1,10 @@
 export const TIMEZONE = 'Africa/Porto-Novo';
 
+/** « 6 225 FCFA » (espaces insécables). Contrairement à `formatXof`, 0 reste « 0 FCFA » : montants de paiement par dépôt. */
+export function formatFcfa(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0') + '\u00A0FCFA';
+}
+
 /** 3 000 FCFA (espaces insécables, comme la maquette). 0 → « Gratuit ». */
 export function formatXof(n: number): string {
   if (n === 0) return 'Gratuit';

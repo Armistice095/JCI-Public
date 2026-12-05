@@ -71,6 +71,16 @@ URL contenant déjà `/api/v1` (ne pas l'y mettre), API éteinte ou inaccessible
   ouverte depuis un autre appareil, la page n'affiche pas l'adresse et masque « Retour à l'événement », « Réessayer » et « Recommencer » (aucune destination connue). Les cartes de billets n'ont pas de QR code (il est dans l'image et le PDF).
   Demande au backend : ajouter `eventSlug` (+ date, heure, lieu, contact) à `PublicOrderStatus`.
 
+## Paiement par dépôt Mobile Money (contrat 0.14.0)
+
+Mode par défaut du backend (`PAYMENT_MODE=manual`) ; FedaPay reste possible (`paymentMode === 'FEDAPAY'`, ancien comportement inchangé).
+
+- **Commande** : `paymentMode === 'MANUAL'` → pas de redirection, envoi vers `/commande/{reference}?token=…`. `503 PAYMENT_PROVIDER_ERROR` : « Le paiement n’est pas disponible pour ce montant. Contactez l’organisation. »
+- **Suivi** (`/commande/[reference]`) : `PENDING_PAYMENT` = une carte par réseau (numéro, titulaire, montant à envoyer, « Copier », frais de retrait) + compte à rebours de `reservedUntil` ; avec `rejectionReason` = bandeau + même écran ; `AWAITING_VERIFICATION` = « Preuve reçue… » + récapitulatif, interrogation toutes les 30 s ; `EXPIRED` = formulaire de preuve encore utilisable (7 jours côté serveur).
+- **Formulaire de preuve** (`ProofForm.svelte`) : `multipart/form-data` (`network`, `payerPhone`, `smsText`, `proof`), au moins `proof` ou `smsText`. La capture est compressée dans le navigateur (`src/lib/image.ts` : canvas, JPEG 0,8, 1 600 px max, < 2 Mo). Le montant n'est jamais envoyé.
+- **Jeton** : en mode `MANUAL`, il reste dans l'adresse de suivi (seul endroit où il vit : l'acheteur quitte la page pour son application Mobile Money et doit pouvoir y revenir). En mode `FEDAPAY`, il est toujours retiré de la barre d'adresse. `Referrer-Policy: no-referrer` dans les deux cas.
+- Tests : `tests/e2e-manuel.mjs` (faux backend `tests/mock-api.mjs` mis à jour au contrat 0.14.0).
+
 ## Étape 4 — Déploiement (Cloudflare Workers)
 
 **Adresse retenue : `https://billets.jcicomee.org`** (le domaine racine `jcicomee.org` reste au site institutionnel).

@@ -88,12 +88,20 @@
       const res = await unwrap<Schemas['PublicOrderCreated']>(
         api.POST('/public/events/{slug}/orders', { params: { path: { slug }, header: { 'Idempotency-Key': key } }, body })
       );
+      rememberOrder(res.reference, { slug, email: co.buyer.email.trim() });
+      if (res.paymentMode === 'MANUAL') {
+        // Dépôt Mobile Money : pas de redirection (checkoutUrl est null). Le jeton ne vit que dans l'adresse de suivi.
+        await goto(`/commande/${encodeURIComponent(res.reference)}?token=${encodeURIComponent(res.accessToken)}`);
+        return;
+      }
+      if (res.paymentMode !== 'FEDAPAY') {
+        throw new ApiError(502, 'PAYMENT_PROVIDER_ERROR', 'La page de paiement n’a pas pu être ouverte. Réessayez dans un instant.');
+      }
       const url = safeCheckoutUrl(res.checkoutUrl);
       if (!url) {
         throw new ApiError(502, 'PAYMENT_PROVIDER_ERROR', 'La page de paiement n’a pas pu être ouverte. Réessayez dans un instant.');
       }
       // Aucun billet n'existe encore : la page de retour interrogera l'API. On quitte le site vers FedaPay.
-      rememberOrder(res.reference, { slug, email: co.buyer.email.trim() });
       location.assign(url);
     } catch (e) {
       loading = false;
@@ -119,7 +127,12 @@
       case 'RATE_LIMITED':
         problem = { message: e.retryAfter ? `Trop de tentatives. Réessayez dans ${e.retryAfter} secondes.` : e.message }; break;
       case 'PAYMENT_PROVIDER_ERROR':
-        problem = { message: 'Le service de paiement est momentanément indisponible. Aucune place n’a été retenue : réessayez dans un instant.' }; break;
+        problem = {
+          message: e.status === 503
+            ? 'Le paiement n’est pas disponible pour ce montant. Contactez l’organisation.' // aucun réseau Mobile Money ne peut recevoir ce montant
+            : 'Le service de paiement est momentanément indisponible. Aucune place n’a été retenue : réessayez dans un instant.'
+        };
+        break;
       default:
         problem = { message: e.message };
     }

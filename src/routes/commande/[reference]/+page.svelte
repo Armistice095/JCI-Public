@@ -6,8 +6,10 @@
   import Header from '$lib/components/Header.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Button from '$lib/components/Button.svelte';
+  import PaymentOptions from '$lib/components/PaymentOptions.svelte';
+  import ProofForm from '$lib/components/ProofForm.svelte';
   import { createApi, unwrap, ApiError, type Schemas, type PublicEvent } from '$lib/api/client';
-  import { formatXof, formatWhen, whatsappUrl } from '$lib/format';
+  import { formatXof, formatFcfa, formatTime, formatShortDay, formatWhen, whatsappUrl } from '$lib/format';
   import { safeCheckoutUrl, recallOrder, type OrderMemo } from '$lib/payment';
   import { checkoutFor, clearAllCheckouts } from '$lib/checkout.svelte';
   import { shareEvent } from '$lib/share';
@@ -23,11 +25,15 @@
   const hint = page.url.searchParams.get('status');
   const abandoned = !!hint && hint !== 'approved';
   let stripped = false;
-  afterNavigate(() => {
-    // Aussi ?status=…&id=… ajoutés par FedaPay. (replaceState n'est possible qu'une fois le routeur initialisé.)
-    if (!stripped) { stripped = true; replaceState(page.url.pathname, {}); }
-  });
+  let routerReady = $state(false);
+  afterNavigate(() => { routerReady = true; }); // replaceState n'est possible qu'une fois le routeur initialisé
   let order = $state<Order | null>(null);
+  // FedaPay : le jeton (et les ?status=…&id=… ajoutés par FedaPay) quittent la barre d'adresse dès que le mode de paiement est connu.
+  // Dépôt Mobile Money (MANUAL) : l'adresse de suivi est GARDÉE telle quelle. Elle est le seul endroit où vit le jeton ; l'acheteur quitte la page
+  // pour son application Mobile Money et doit pouvoir y revenir (retour d'onglet, rechargement, favori). Referrer-Policy: no-referrer protège le jeton.
+  $effect(() => {
+    if (routerReady && order && !stripped && order.paymentMode !== 'MANUAL') { stripped = true; replaceState(page.url.pathname, {}); }
+  });
   let notFound = $state(false);
   let unstable = $state(false);
   let memo = $state<OrderMemo | null>(null);
@@ -41,12 +47,19 @@
   const startedAt = Date.now();
 
   const status = $derived(order?.status);
-  const pending = $derived(!order || status === 'PENDING_PAYMENT' || status === 'PAYMENT_IN_PROGRESS');
+  const manual = $derived(order?.paymentMode === 'MANUAL');
+  const mp = $derived(order?.manualPayment ?? null);
+  const options = $derived(mp?.options ?? []);
+  const rejection = $derived(mp?.rejectionReason ?? null);
+  const pending = $derived(!!order && (status === 'PENDING_PAYMENT' || status === 'PAYMENT_IN_PROGRESS'));
+  let showForm = $state(false);
+  /** Preuve envoyée, page de suivi en cours de rafraîchissement. */
+  let sending = $state(false);
   const filesPending = $derived(status === 'PAID' && (!order!.tickets.length || order!.tickets.some((t) => !t.filesReady)));
   const left = $derived(order?.reservedUntil ? Math.max(0, Math.floor((Date.parse(order.reservedUntil) - now) / 1000)) : null);
   /** Commande encore « en attente » côté serveur alors que l'acheteur a annulé (ou que rien n'aboutit depuis 45 s) : on propose de réessayer. */
   const offerRetry = $derived(pending && !!order && (left === null || left > 0) && (abandoned || now - startedAt > 45_000));
-  const canRetry = $derived(status === 'FAILED' && !!memo && (left === null || left > 0 || !order?.reservedUntil));
+  const canRetry = $derived(status === 'FAILED' && !manual && !!memo && (left === null || left > 0 || !order?.reservedUntil));
   const contact = $derived(whatsappUrl(event?.contactPhone ?? null));
   const when = $derived(event ? formatWhen(event.startsAt, event.endsAt) : null);
   const whenText = $derived(when ? when.title + (when.sub ? ` · ${when.sub}` : '') : '');
@@ -58,22 +71,40 @@
     return [...m].map(([c, n]) => `${n} × ${c}`).join(', ');
   });
   const slugHome = $derived(memo ? `/evenements/${memo.slug}` : undefined);
+  const proof = $derived(mp?.proof ?? null);
 
   const isFinal = (o: Order) =>
-    o.status === 'PAID' ? o.tickets.length > 0 && o.tickets.every((t) => t.filesReady) : !['PENDING_PAYMENT', 'PAYMENT_IN_PROGRESS'].includes(o.status);
+    o.status === 'PAID' ? o.tickets.length > 0 && o.tickets.every((t) => t.filesReady) : !['PENDING_PAYMENT', 'PAYMENT_IN_PROGRESS', 'AWAITING_VERIFICATION'].includes(o.status);
+
+  // Jamais plus vite que 3 s (limite serveur) ; preuve en cours de vérification par l'équipe : toutes les 30 s.
+  const nextDelay = () => (order?.status === 'AWAITING_VERIFICATION' ? 30_000 : Date.now() - startedAt > 20 * 60_000 ? 15_000 : 3000);
+  let seq = 0; // une seule boucle d'interrogation vivante : un rafraîchissement manuel invalide la précédente
 
   async function tick() {
-    let delay = Date.now() - startedAt > 20 * 60_000 ? 15_000 : 3000; // jamais plus vite que 3 s (limite serveur)
+    const mine = ++seq;
+    let delay = nextDelay();
     try {
       const o = await unwrap<Order>(api.GET('/public/orders/{reference}', { params: { path: { reference }, query: { token } }, cache: 'no-store' }));
+      if (mine !== seq) return;
       order = o; unstable = false; fetchedAt = Date.now(); fails = 0;
       if (isFinal(o)) return;
+      delay = nextDelay();
     } catch (e) {
+      if (mine !== seq) return;
       if (e instanceof ApiError && (e.status === 404 || e.status === 422)) { notFound = true; return; }
       fails++; unstable = fails >= 3 || !!order; // échecs réseau répétés : on le dit, on continue d'essayer
       if (e instanceof ApiError && e.status === 429) delay = Math.max(delay, (e.retryAfter ?? 10) * 1000);
     }
     timer = setTimeout(tick, delay);
+  }
+
+  /** Recharge la page de suivi tout de suite (après l'envoi d'une preuve) et relance l'interrogation. */
+  async function refresh() { clearTimeout(timer); await tick(); }
+  function linkInvalid() { seq++; clearTimeout(timer); notFound = true; }
+  async function proofSent() {
+    showForm = false; sending = true;
+    scrollTo({ top: 0 });
+    try { await refresh(); } finally { sending = false; }
   }
 
   onMount(() => {
@@ -103,6 +134,9 @@
   });
 
   const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  /** Réservation de 2 h en dépôt Mobile Money : « 1:59:12 » au-delà d'une heure, sinon « 59:12 ». */
+  const hms = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}:${mmss(s % 3600)}` : mmss(s));
+  const NETWORK: Record<string, string> = { MTN: 'MTN', MOOV: 'Moov', CELTIIS: 'Celtiis' };
 
   async function retry() {
     if (busy) return;
@@ -140,6 +174,85 @@
       <div class="big wait"><Icon name="clock" /></div>
       <h1 style="font-size: 28px">Commande introuvable</h1>
       <p>Le lien est incomplet ou n’est plus valide. Ouvrez-le depuis le message que vous avez reçu après votre paiement.</p>
+    </div>
+
+  {:else if !order}
+    <div class="center">
+      <div class="spin" role="status" aria-label="Chargement de votre commande"></div>
+      <p>Chargement de votre commande…</p>
+      {#if unstable}<p class="note">Connexion instable : nouvelle tentative en cours…</p>{/if}
+    </div>
+
+  {:else if manual && status === 'PENDING_PAYMENT'}
+    <!-- Dépôt Mobile Money : étape 1 (où et combien envoyer), puis envoi de la preuve. Nouvel envoi possible après un rejet. -->
+    <div class="mpay">
+      {#if rejection}
+        <div class="ban left" role="alert">Votre dépôt n’a pas pu être vérifié : {rejection}</div>
+      {/if}
+      <h1>Étape 1 : envoyez le montant exact sur le numéro de votre choix</h1>
+      {#if options.length}
+        <PaymentOptions {options} />
+      {:else}
+        <p class="note">Aucun numéro de dépôt n’est disponible pour le moment. Contactez l’organisation.</p>
+      {/if}
+      {#if order.reservedUntil}
+        <p class="rsv">
+          <Icon name="clock" />
+          <span>
+            {#if left !== null && left > 0}Vos places sont réservées jusqu’à <b>{formatTime(order.reservedUntil)}</b> · il reste <b class="cd">{hms(left)}</b>
+            {:else}Le délai de réservation est écoulé. Si vous avez déjà payé, envoyez votre preuve.{/if}
+          </span>
+        </p>
+      {/if}
+      {#if sending}
+        <p class="note" role="status">Preuve envoyée, mise à jour de votre commande…</p>
+      {:else if showForm}
+        <ProofForm {reference} {token} {options} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} />
+      {:else}
+        <Button block onclick={() => (showForm = true)}>J’ai effectué le dépôt</Button>
+      {/if}
+      {#if unstable}<p class="note">Connexion instable : nouvelle tentative en cours…</p>{/if}
+    </div>
+
+  {:else if manual && status === 'AWAITING_VERIFICATION'}
+    <div class="center">
+      <div class="big wait"><Icon name="clock" /></div>
+      <h1 style="font-size: 28px">Vérification en cours</h1>
+      <p>Preuve reçue. Notre équipe vérifie votre dépôt, vous recevrez vos billets par e-mail.</p>
+      {#if proof}
+        <dl class="kv recap" aria-label="Votre dépôt">
+          {#if proof.network}<dt>Réseau</dt><dd>{NETWORK[proof.network] ?? proof.network}</dd>{/if}
+          {#if proof.amountToSendXof !== null}<dt>Montant</dt><dd>{formatFcfa(proof.amountToSendXof)}</dd>{/if}
+          <dt>Preuve envoyée</dt><dd>{formatShortDay(proof.submittedAt)}, {formatTime(proof.submittedAt)}</dd>
+        </dl>
+      {/if}
+      <p class="note">Vos places restent réservées.</p>
+      {#if unstable}<p class="note">Connexion instable : nouvelle tentative en cours…</p>{/if}
+      {#if sending}
+        <p class="note" role="status">Preuve envoyée, mise à jour de votre commande…</p>
+      {:else if showForm}
+        <div class="left"><ProofForm {reference} {token} {options} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} /></div>
+      {:else}
+        <button type="button" class="lk" onclick={() => (showForm = true)}>Renvoyer une preuve</button>
+      {/if}
+    </div>
+
+  {:else if manual && status === 'EXPIRED'}
+    <div class="center">
+      <div class="big wait"><Icon name="clock" /></div>
+      <h1 style="font-size: 28px">Le délai est dépassé.</h1>
+      <div class="stack">
+        {#if memo}<Button block onclick={restart}>Recommencer ma commande</Button>{/if}
+      </div>
+      <p class="late">Si vous avez déjà payé, envoyez votre preuve : nous traiterons votre cas.</p>
+      {#if sending}
+        <p class="note" role="status">Preuve envoyée, mise à jour de votre commande…</p>
+      {:else if showForm}
+        <div class="left"><ProofForm {reference} {token} {options} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} /></div>
+      {:else}
+        <div class="stack"><Button outline block onclick={() => (showForm = true)}>Envoyer ma preuve</Button></div>
+      {/if}
+      {#if contact}<div class="stack"><Button outline block href={contact} target="_blank">Contacter l’organisation</Button></div>{/if}
     </div>
 
   {:else if pending && offerRetry}
@@ -265,6 +378,16 @@
 
 <style>
   .narrow { max-width: 560px; margin: auto; }
+  .mpay { display: flex; flex-direction: column; gap: 16px; }
+  .mpay h1 { margin: 0; font-size: 24px; line-height: 1.25; }
+  .rsv { margin: 0; display: flex; gap: 10px; align-items: flex-start; background: var(--soft); border-radius: 12px; padding: 12px 14px; font-size: 14.5px; color: var(--mut); }
+  .rsv :global(svg) { width: 20px; height: 20px; color: var(--acc); flex: none; margin-top: 1px; }
+  .rsv b { color: var(--ink); }
+  .ban.left { margin: 0; text-align: left; }
+  .left { text-align: left; }
+  .recap { width: fit-content; max-width: 100%; margin: 4px auto 16px; text-align: left; grid-template-columns: auto 1fr; }
+  .lk { min-height: 44px; border: 0; background: none; color: var(--acc); font: 700 15px var(--font); text-decoration: underline; cursor: pointer; }
+  .late { margin: 22px 0 10px; }
   .narrow.wide { max-width: 1040px; }
   .center { text-align: center; }
   .stack { display: grid; gap: 10px; margin-top: 20px; }

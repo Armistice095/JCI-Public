@@ -1253,7 +1253,7 @@ export interface paths {
                 query?: {
                     page?: components["parameters"]["Page"];
                     pageSize?: components["parameters"]["PageSize"];
-                    /** @description `PENDING` = alias « En attente » (regroupe `PENDING_PAYMENT` et `PAYMENT_IN_PROGRESS`) */
+                    /** @description `PENDING` = alias « En attente » (regroupe `PENDING_PAYMENT` et `PAYMENT_IN_PROGRESS`). `AWAITING_VERIFICATION` = dépôt Mobile Money déclaré, à vérifier par l'équipe. */
                     status?: components["parameters"]["OrderStatusFilter"];
                     /** @description Référence de commande, référence FedaPay ou nom de l'acheteur */
                     q?: components["parameters"]["OrderSearch"];
@@ -1346,7 +1346,7 @@ export interface paths {
                 query?: {
                     page?: components["parameters"]["Page"];
                     pageSize?: components["parameters"]["PageSize"];
-                    /** @description `PENDING` = alias « En attente » (regroupe `PENDING_PAYMENT` et `PAYMENT_IN_PROGRESS`) */
+                    /** @description `PENDING` = alias « En attente » (regroupe `PENDING_PAYMENT` et `PAYMENT_IN_PROGRESS`). `AWAITING_VERIFICATION` = dépôt Mobile Money déclaré, à vérifier par l'équipe. */
                     status?: components["parameters"]["OrderStatusFilter"];
                     /** @description Référence de commande, référence FedaPay ou nom de l'acheteur */
                     q?: components["parameters"]["OrderSearch"];
@@ -1379,6 +1379,207 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/manual-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * File de vérification des paiements par dépôt Mobile Money
+         * @description Permission `payment.verify` (administrateur, président local), limitée aux événements de leur périmètre.
+         *     Par défaut : les paiements **à vérifier**, du plus ancien au plus récent (les plus anciens en premier). `status=ALL` regroupe tous les paiements dont la preuve a été envoyée.
+         *     `meta.statusCounts` alimente les pastilles des onglets. `q` : référence de commande, nom ou téléphone de l'acheteur.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    page?: components["parameters"]["Page"];
+                    pageSize?: number;
+                    status?: "AWAITING_VERIFICATION" | "PAID" | "FAILED" | "ALL";
+                    eventId?: string;
+                    q?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualPaymentPage"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Validation"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manual-payments/{paymentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Détail d'un paiement à vérifier (preuve, montant attendu, avertissements)
+         * @description Permission `payment.verify`. `screenshotUrl` est un lien signé **valable 10 minutes** (le recharger si la page reste ouverte). `smsText` est le texte collé par l'acheteur.
+         *     `warnings` : `SMS_AMOUNT_DIFFERS` (le montant lu dans le SMS n'est pas celui attendu), `LATE_SUBMISSION` (preuve arrivée après l'expiration : les places ne sont plus garanties),
+         *     `NO_PROOF`. La lecture du SMS est indicative : **seule la vérification sur le compte de l'organisation fait foi**.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    paymentId: components["parameters"]["PaymentId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualPaymentDetail"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manual-payments/{paymentId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmer la réception du dépôt (émet les billets)
+         * @description Permission `payment.verify`. À utiliser **après avoir vérifié sur le numéro de l'organisation** que l'argent est arrivé. Émet les billets et les envoie par e-mail à l'acheteur.
+         *     `receivedConfirmed` doit valoir `true`. `receivedAmountXof` (facultatif) : montant réellement arrivé ; **inférieur au montant attendu = refusé** (422), supérieur accepté.
+         *     Idempotent : un second clic renvoie `ALREADY_PAID`. `outcome = REFUND_REQUIRED` : l'argent est reçu mais les places ne sont plus disponibles (paiement tardif) → rembourser l'acheteur.
+         *     409 `INVALID_STATE` : paiement déjà rejeté ou traité autrement.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    paymentId: components["parameters"]["PaymentId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ManualPaymentConfirmBody"];
+                };
+            };
+            responses: {
+                /** @description Traité */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualPaymentConfirmed"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Validation"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manual-payments/{paymentId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejeter un paiement (dépôt introuvable ou insuffisant)
+         * @description Permission `payment.verify`. `reason` est obligatoire et visible de l'acheteur sur sa page de suivi.
+         *     `cancelOrder = false` (défaut) : l'acheteur peut renvoyer une preuve (nouveau délai, places toujours réservées). `cancelOrder = true` : la commande est annulée et les places libérées.
+         *     Si la preuve est arrivée après l'expiration des places, la commande repasse à `EXPIRED` : l'acheteur doit recommencer son achat.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    paymentId: components["parameters"]["PaymentId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ManualPaymentRejectBody"];
+                };
+            };
+            responses: {
+                /** @description Rejeté */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualPaymentRejected"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Validation"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/physical-sales": {
         parameters: {
             query?: never;
@@ -1395,7 +1596,7 @@ export interface paths {
                 query?: {
                     page?: components["parameters"]["Page"];
                     pageSize?: components["parameters"]["PageSize"];
-                    /** @description `PENDING` = alias « En attente » (regroupe `PENDING_PAYMENT` et `PAYMENT_IN_PROGRESS`) */
+                    /** @description `PENDING` = alias « En attente » (regroupe `PENDING_PAYMENT` et `PAYMENT_IN_PROGRESS`). `AWAITING_VERIFICATION` = dépôt Mobile Money déclaré, à vérifier par l'équipe. */
                     status?: components["parameters"]["OrderStatusFilter"];
                     /** @description Référence de commande, référence FedaPay ou nom de l'acheteur */
                     q?: components["parameters"]["OrderSearch"];
@@ -2260,9 +2461,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Créer une commande et obtenir le lien de paiement
-         * @description Réserve les places pendant **15 minutes** (`reservedUntil`) puis renvoie `checkoutUrl` : **rediriger le navigateur vers cette URL** (page de paiement FedaPay).
-         *     Une fois le paiement fait, FedaPay renvoie l'acheteur vers `{PUBLIC_WEB_URL}/commande/{reference}?token={accessToken}` : cette page doit exister côté public.
+         * Créer une commande (et obtenir les instructions de paiement)
+         * @description Le champ `paymentMode` indique le mode de paiement actif côté serveur.
+         *
+         *     **`MANUAL` (mode par défaut) — dépôt Mobile Money.** Réserve les places (`reservedUntil` : 2 h pour envoyer la preuve, réglable) et renvoie `paymentOptions` :
+         *     un élément par réseau disponible (MTN, Moov, Celtiis), avec le **numéro de l'organisation** où déposer et `amountToSendXof` = prix + frais de retrait du réseau.
+         *     L'acheteur dépose depuis son téléphone, puis envoie la preuve avec `POST /public/orders/{reference}/payment-proof`. Ensuite l'équipe vérifie et confirme : les billets partent par e-mail.
+         *     `checkoutUrl` vaut `null`. Rediriger l'acheteur vers `/commande/{reference}?token={accessToken}`.
+         *
+         *     **`FEDAPAY` — paiement en ligne.** Réserve les places pendant **15 minutes** puis renvoie `checkoutUrl` : **rediriger le navigateur vers cette URL** (page de paiement FedaPay).
+         *     Une fois le paiement fait, FedaPay renvoie l'acheteur vers `{PUBLIC_WEB_URL}/commande/{reference}?token={accessToken}` : cette page doit exister côté public. `paymentOptions` est vide.
          *
          *     **Aucun billet n'existe tant que le paiement n'est pas confirmé** côté serveur. Ne jamais considérer le retour sur la page comme une preuve de paiement :
          *     interroger `GET /public/orders/{reference}`.
@@ -2271,6 +2479,7 @@ export interface paths {
          *     - `captchaToken` : jeton Cloudflare Turnstile (obligatoire en production).
          *     - Un seul bénéficiaire par billet (`tickets` : un élément par billet, `categoryId` + prénom + nom ; e-mail et téléphone facultatifs).
          *     - 409 : `QUOTA_EXCEEDED`, `SALES_CLOSED`, `MAX_PER_ORDER_EXCEEDED`, `DUPLICATE_REQUEST`. 502 `PAYMENT_PROVIDER_ERROR` : le service de paiement est indisponible, aucune place n'est retenue, on peut réessayer.
+         *     503 `PAYMENT_PROVIDER_ERROR` (mode `MANUAL`) : aucun réseau ne peut recevoir ce montant, aucune place n'est retenue.
          */
         post: {
             parameters: {
@@ -2322,6 +2531,15 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                /** @description Aucun réseau Mobile Money ne peut recevoir ce montant (`PAYMENT_PROVIDER_ERROR`) */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -2341,6 +2559,9 @@ export interface paths {
          * Suivi de commande (page de retour de paiement)
          * @description À interroger **toutes les 3 secondes maximum** jusqu'à un statut final (`PAID`, `FAILED`, `EXPIRED`, `REFUND_REQUIRED`). À chaque appel, le serveur revérifie le paiement
          *     auprès du prestataire : les billets apparaissent même si une notification est en retard. `message` contient un texte prêt à afficher.
+         *
+         *     **Paiement par dépôt (`paymentMode = MANUAL`).** `manualPayment.options` donne où et combien envoyer ; `manualPayment.proof` est renseigné une fois la preuve envoyée (statut `AWAITING_VERIFICATION` :
+         *     afficher « Vérification en cours », interroger plus lentement, par exemple toutes les 30 s) ; `manualPayment.rejectionReason` explique un rejet (le statut revient à `PENDING_PAYMENT` : l'acheteur peut renvoyer une preuve).
          *     Le `token` est un secret : le retirer de la barre d'adresse après lecture (`history.replaceState`) et servir la page avec `Referrer-Policy: no-referrer`.
          *     Mauvais jeton et commande inconnue donnent la même réponse 404. Les billets (PDF, image) sont téléchargeables via les liens de `tickets[]` dès que `filesReady` vaut `true`.
          */
@@ -2433,6 +2654,89 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/orders/{reference}/payment-proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Envoyer la preuve d'un dépôt Mobile Money (capture d'écran et/ou texte du SMS)
+         * @description Paiement par dépôt (`paymentMode = MANUAL`). L'acheteur a envoyé `amountToSendXof` sur le numéro de l'organisation du réseau choisi ; il transmet ici la preuve.
+         *     **Au moins une** des deux preuves est obligatoire : la capture d'écran du message de confirmation (fichier) ou le texte de ce message (`smsText`).
+         *
+         *     - `multipart/form-data` : champs `network`, `payerPhone`, `smsText` (facultatif) + fichier `proof` (PNG, JPEG ou WebP, **4 Mo maximum**). `application/json` : mêmes champs, sans fichier.
+         *     - `payerPhone` : le numéro **depuis lequel** l'argent a été envoyé (aide l'équipe à retrouver le dépôt).
+         *     - Le montant à envoyer est recalculé par le serveur : il ne vient jamais du navigateur.
+         *     - Renvoyer une preuve est possible tant que l'équipe n'a pas décidé (elle complète la précédente). Après un rejet, le statut revient à `PENDING_PAYMENT` avec un nouveau délai.
+         *     - Une commande expirée accepte encore une preuve pendant 7 jours (l'acheteur a payé en retard) ; les places ne sont alors plus garanties, l'équipe tente de les reprendre à la confirmation.
+         *     - La **réservation n'expire plus** une fois la preuve envoyée : elle dure jusqu'à la décision de l'équipe.
+         *     - 409 `DUPLICATE_REQUEST` : ce SMS a déjà servi pour une autre commande. 409 `INVALID_STATE` : commande déjà payée, annulée ou remboursée.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description Jeton de suivi de la commande (`accessToken`) */
+                    token: components["parameters"]["PublicToken"];
+                };
+                header?: never;
+                path: {
+                    /** @example CMD-0012 */
+                    reference: components["parameters"]["Reference"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        network: components["schemas"]["MomoNetwork"];
+                        /** @example +22997000000 */
+                        payerPhone: string;
+                        /** @description Texte du SMS de confirmation, collé tel quel */
+                        smsText?: string;
+                        /**
+                         * Format: binary
+                         * @description Capture d'écran du message de confirmation (PNG, JPEG, WebP ; 4 Mo max)
+                         */
+                        proof?: string;
+                    };
+                    "application/json": components["schemas"]["PaymentProofJson"];
+                };
+            };
+            responses: {
+                /** @description Preuve enregistrée, en attente de vérification */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PaymentProofReceived"];
+                    };
+                };
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                /** @description Image trop lourde (`VALIDATION_ERROR`) */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                422: components["responses"]["Validation"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -2551,7 +2855,7 @@ export interface paths {
         put?: never;
         /**
          * Notifications FedaPay (appelé par FedaPay uniquement)
-         * @description Signature `X-FEDAPAY-SIGNATURE` vérifiée ; répond 200 immédiatement, traitement asynchrone. **Non destiné aux interfaces.**
+         * @description Signature `X-FEDAPAY-SIGNATURE` vérifiée ; répond 200 immédiatement, traitement asynchrone. Répond 404 quand le paiement manuel est actif (`PAYMENT_MODE=manual`). **Non destiné aux interfaces.**
          */
         post: {
             parameters: {
@@ -2574,6 +2878,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
             };
         };
         delete?: never;
@@ -2899,17 +3204,18 @@ export interface components {
         /** @enum {string} */
         OrderChannel: "ONLINE" | "PHYSICAL";
         /**
-         * @description `REFUND_REQUIRED` : argent reçu mais places impossibles à garantir (paiement tardif sans stock) → remboursement manuel par l'organisation.
+         * @description `AWAITING_VERIFICATION` : paiement par dépôt Mobile Money — l'acheteur a envoyé sa preuve, l'équipe doit vérifier que l'argent est arrivé. Les places restent réservées sans limite de temps.
+         *     `REFUND_REQUIRED` : argent reçu mais places impossibles à garantir (paiement tardif sans stock) → remboursement manuel par l'organisation.
          * @enum {string}
          */
-        OrderStatus: "PENDING_PAYMENT" | "PAYMENT_IN_PROGRESS" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "REFUNDED" | "REFUND_REQUIRED";
+        OrderStatus: "PENDING_PAYMENT" | "PAYMENT_IN_PROGRESS" | "AWAITING_VERIFICATION" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "REFUNDED" | "REFUND_REQUIRED";
         /**
-         * @description `REFUND_REQUIRED` : argent reçu à rembourser (doublon de paiement, montant différent de celui attendu, ou paiement tardif sans stock).
+         * @description `AWAITING_VERIFICATION` : preuve de dépôt reçue, à vérifier par l'équipe. `REFUND_REQUIRED` : argent reçu à rembourser (doublon de paiement, montant différent de celui attendu, ou paiement tardif sans stock).
          * @enum {string}
          */
-        PaymentStatus: "PENDING" | "PAID" | "FAILED" | "EXPIRED" | "REFUNDED" | "REFUND_REQUIRED";
+        PaymentStatus: "PENDING" | "AWAITING_VERIFICATION" | "PAID" | "FAILED" | "EXPIRED" | "REFUNDED" | "REFUND_REQUIRED";
         /** @enum {string} */
-        PaymentMethod: "MOBILE_MONEY_MTN" | "MOBILE_MONEY_MOOV" | "MOBILE_MONEY_OTHER" | "CARD" | "CASH" | "MOBILE_MONEY_DIRECT" | "UNKNOWN";
+        PaymentMethod: "MOBILE_MONEY_MTN" | "MOBILE_MONEY_MOOV" | "MOBILE_MONEY_CELTIIS" | "MOBILE_MONEY_OTHER" | "CARD" | "CASH" | "MOBILE_MONEY_DIRECT" | "UNKNOWN";
         /** @enum {string} */
         TicketStatus: "VALID" | "USED" | "CANCELLED" | "REFUNDED";
         /** @enum {string} */
@@ -3352,6 +3658,125 @@ export interface components {
              */
             sendEmail: boolean;
         };
+        ManualPaymentRow: {
+            /** Format: uuid */
+            paymentId: string;
+            /** Format: uuid */
+            orderId: string;
+            /** @example CMD-0012 */
+            orderReference: string;
+            /** Format: uuid */
+            eventId: string;
+            eventTitle: string;
+            buyerName: string;
+            /** @description Pour rappeler l'acheteur en cas de doute */
+            buyerPhone: string | null;
+            /** @description Numéro depuis lequel l'argent a été envoyé */
+            payerPhone: string | null;
+            /** @enum {string|null} */
+            network: "MTN" | "MOOV" | "CELTIIS" | null;
+            status: components["schemas"]["PaymentStatus"];
+            /** @description Prix des billets (base des recettes) */
+            priceXof: number;
+            /** @description Frais de retrait inclus dans le montant à envoyer */
+            feeXof: number | null;
+            /** @description Montant que l'acheteur devait envoyer : à retrouver sur le compte */
+            amountToSendXof: number | null;
+            /** Format: date-time */
+            submittedAt: string | null;
+            hasScreenshot: boolean;
+            hasText: boolean;
+            /** @description Identifiant de transaction lu dans le SMS (indicatif) */
+            providerReference: string | null;
+            /** @description Montant lu dans le SMS (indicatif) */
+            smsAmountXof: number | null;
+            /** @description Preuve arrivée après l'expiration : les places ne sont plus garanties */
+            lateSubmission: boolean;
+            /** Format: date-time */
+            verifiedAt: string | null;
+            /** @description Motif du rejet */
+            failureReason: string | null;
+        };
+        ManualPaymentPage: {
+            data: components["schemas"]["ManualPaymentRow"][];
+            meta: components["schemas"]["PageMeta"] & {
+                /**
+                 * @description Une entrée par statut présent, plus `ALL`
+                 * @example {
+                 *       "ALL": 12,
+                 *       "AWAITING_VERIFICATION": 3,
+                 *       "PAID": 8,
+                 *       "FAILED": 1
+                 *     }
+                 */
+                statusCounts: {
+                    [key: string]: number;
+                };
+            };
+        };
+        ManualPaymentDetail: components["schemas"]["ManualPaymentRow"] & {
+            /** @description Texte du SMS collé par l'acheteur */
+            smsText: string | null;
+            smsReference: string | null;
+            /**
+             * Format: uri
+             * @description Lien signé valable 10 minutes
+             */
+            screenshotUrl: string | null;
+            screenshotMime: string | null;
+            /** @description Montant réellement arrivé, saisi à la confirmation */
+            receivedAmountXof: number | null;
+            orderStatus: components["schemas"]["OrderStatus"];
+            buyerEmail: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            items: {
+                category: string;
+                quantity: number;
+                unitPriceXof: number;
+            }[];
+            /** @description Bénéficiaires des billets qui seront émis */
+            tickets: {
+                fullName: string;
+                email: string | null;
+                phone: string | null;
+            }[];
+            warnings: ("LATE_SUBMISSION" | "SMS_AMOUNT_DIFFERS" | "NO_PROOF")[];
+        };
+        ManualPaymentConfirmBody: {
+            /**
+             * @description L'argent est bien arrivé sur le numéro de l'organisation
+             * @enum {boolean}
+             */
+            receivedConfirmed: true;
+            /** @description Montant réellement arrivé (par défaut : le montant attendu) */
+            receivedAmountXof?: number;
+        };
+        ManualPaymentConfirmed: {
+            /**
+             * @description `FULFILLED` : billets émis. `ALREADY_PAID` : déjà confirmé. `REFUND_REQUIRED` : places indisponibles, rembourser l'acheteur.
+             * @enum {string}
+             */
+            outcome: "FULFILLED" | "ALREADY_PAID" | "REFUND_REQUIRED";
+            /** Format: uuid */
+            orderId: string;
+            orderStatus: components["schemas"]["OrderStatus"];
+        };
+        ManualPaymentRejectBody: {
+            /** @description Visible de l'acheteur */
+            reason: string;
+            /**
+             * @description true : annule la commande et libère les places
+             * @default false
+             */
+            cancelOrder: boolean;
+        };
+        ManualPaymentRejected: {
+            /** Format: uuid */
+            orderId: string;
+            /** @enum {string} */
+            orderStatus: "CANCELLED" | "PENDING_PAYMENT" | "EXPIRED";
+        };
         /**
          * @example {
          *       "buyer": {
@@ -3522,7 +3947,53 @@ export interface components {
                 imageType: string | null;
             };
         };
+        /** @enum {string} */
+        MomoNetwork: "MTN" | "MOOV" | "CELTIIS";
+        /**
+         * @description `MANUAL` : dépôt Mobile Money vérifié par l'équipe. `FEDAPAY` : paiement en ligne.
+         * @enum {string}
+         */
+        PaymentMode: "MANUAL" | "FEDAPAY";
+        /** @description Un réseau sur lequel l'acheteur peut déposer. L'organisation retire ensuite l'argent en payant les frais du réseau : l'acheteur les ajoute au prix. */
+        PaymentOption: {
+            network: components["schemas"]["MomoNetwork"];
+            /** @example MTN MoMo */
+            label: string;
+            /**
+             * @description Numéro de l'ORGANISATION où déposer
+             * @example +2290197000000
+             */
+            number: string;
+            /**
+             * @description Nom du titulaire, à comparer avant de valider l'envoi
+             * @example JCI Comé Excellence
+             */
+            accountName: string;
+            /** @description Prix des billets */
+            priceXof: number;
+            /** @description Frais de retrait du réseau, ajoutés au prix */
+            feeXof: number;
+            /** @description Montant TOTAL à envoyer (prix + frais de retrait) */
+            amountToSendXof: number;
+        };
+        PaymentProofJson: {
+            network: components["schemas"]["MomoNetwork"];
+            /** @example +22997000000 */
+            payerPhone: string;
+            smsText: string;
+        };
+        PaymentProofReceived: {
+            /** @example CMD-0012 */
+            reference: string;
+            /** @enum {string} */
+            status: "AWAITING_VERIFICATION";
+            /** @description Texte prêt à afficher */
+            message: string;
+        };
         PublicOrderCreated: {
+            paymentMode: components["schemas"]["PaymentMode"];
+            /** @description Mode `MANUAL` : un élément par réseau disponible. Vide en mode `FEDAPAY`. */
+            paymentOptions: components["schemas"]["PaymentOption"][];
             /** @example CMD-0012 */
             reference: string;
             /** @description Secret de suivi de la commande : à garder côté navigateur pour `GET /public/orders/{reference}` */
@@ -3535,11 +4006,29 @@ export interface components {
             reservedUntil: string | null;
             /**
              * Format: uri
-             * @description Page de paiement FedaPay : y rediriger l'acheteur
+             * @description Mode `FEDAPAY` : page de paiement où rediriger l'acheteur. `null` en mode `MANUAL`.
              */
             checkoutUrl: string | null;
         };
         PublicOrderStatus: {
+            paymentMode: components["schemas"]["PaymentMode"];
+            /** @description Mode `MANUAL` uniquement (sinon `null`) */
+            manualPayment: {
+                /** @description Où et combien envoyer. Vide quand la commande n'attend plus de paiement. */
+                options: components["schemas"]["PaymentOption"][];
+                /** @description Renseigné une fois la preuve envoyée */
+                proof: {
+                    /** Format: date-time */
+                    submittedAt: string;
+                    /** @enum {string|null} */
+                    network: "MTN" | "MOOV" | "CELTIIS" | null;
+                    amountToSendXof: number | null;
+                    hasScreenshot: boolean;
+                    hasText: boolean;
+                } | null;
+                /** @description Motif du dernier rejet, tant que l'acheteur peut renvoyer une preuve */
+                rejectionReason: string | null;
+            } | null;
             reference: string;
             status: components["schemas"]["OrderStatus"];
             eventTitle: string;
@@ -3650,6 +4139,7 @@ export interface components {
         CategoryId: string;
         TicketId: string;
         OrderId: string;
+        PaymentId: string;
         UserId: string;
         /** @example leadership-impact-2026 */
         Slug: string;
@@ -3659,8 +4149,8 @@ export interface components {
         PublicToken: string;
         /** @description 16 à 80 caractères (un UUID convient) */
         IdempotencyKey: string;
-        /** @description `PENDING` = alias « En attente » (regroupe `PENDING_PAYMENT` et `PAYMENT_IN_PROGRESS`) */
-        OrderStatusFilter: "PENDING" | "PENDING_PAYMENT" | "PAYMENT_IN_PROGRESS" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "REFUNDED" | "REFUND_REQUIRED";
+        /** @description `PENDING` = alias « En attente » (regroupe `PENDING_PAYMENT` et `PAYMENT_IN_PROGRESS`). `AWAITING_VERIFICATION` = dépôt Mobile Money déclaré, à vérifier par l'équipe. */
+        OrderStatusFilter: "PENDING" | "PENDING_PAYMENT" | "PAYMENT_IN_PROGRESS" | "AWAITING_VERIFICATION" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "REFUNDED" | "REFUND_REQUIRED";
         /** @description Référence de commande, référence FedaPay ou nom de l'acheteur */
         OrderSearch: string;
         /** @description Nom, prénom, e-mail, téléphone, référence du billet ou de la commande (chaque mot doit correspondre) */
