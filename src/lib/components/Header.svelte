@@ -18,7 +18,7 @@
   </picture>
   {/if}
   {#if secure}
-    <div class="sec"><Icon name="lock" /><span class="lg">Paiement sécurisé par FedaPay</span><span class="sm">Paiement sécurisé</span></div>
+    <div class="sec"><Icon name="lock" /><span class="lg">Paiement sécurisé</span><span class="sm">Paiement sécurisé</span></div>
   {:else if onshare}
     <button class="ib" onclick={onshare} aria-label="Partager l’événement"><Icon name="share" /></button>
   {/if}

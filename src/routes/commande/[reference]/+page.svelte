@@ -8,6 +8,7 @@
   import Button from '$lib/components/Button.svelte';
   import PaymentOptions from '$lib/components/PaymentOptions.svelte';
   import ProofForm from '$lib/components/ProofForm.svelte';
+  import DepositSteps from '$lib/components/DepositSteps.svelte';
   import { createApi, unwrap, ApiError, type Schemas, type PublicEvent } from '$lib/api/client';
   import { formatXof, formatFcfa, formatTime, formatShortDay, formatWhen, whatsappUrl } from '$lib/format';
   import { safeCheckoutUrl, recallOrder, type OrderMemo } from '$lib/payment';
@@ -53,6 +54,9 @@
   const rejection = $derived(mp?.rejectionReason ?? null);
   const pending = $derived(!!order && (status === 'PENDING_PAYMENT' || status === 'PAYMENT_IN_PROGRESS'));
   let showForm = $state(false);
+  /** Réseau choisi dans le sélecteur de l'écran de dépôt (repris par le formulaire de preuve). */
+  let sel = $state('');
+  const selNet = $derived(options.find((o) => o.network === sel)?.network ?? options[0]?.network ?? '');
   /** Preuve envoyée, page de suivi en cours de rafraîchissement. */
   let sending = $state(false);
   const filesPending = $derived(status === 'PAID' && (!order!.tickets.length || order!.tickets.some((t) => !t.filesReady)));
@@ -186,36 +190,43 @@
   {:else if manual && status === 'PENDING_PAYMENT'}
     <!-- Dépôt Mobile Money : étape 1 (où et combien envoyer), puis envoi de la preuve. Nouvel envoi possible après un rejet. -->
     <div class="mpay">
+      <DepositSteps done={0} />
       {#if rejection}
         <div class="ban left" role="alert">Votre dépôt n’a pas pu être vérifié : {rejection}</div>
       {/if}
-      <h1>Étape 1 : envoyez le montant exact sur le numéro de votre choix</h1>
+      <div class="sum"><b>{order.eventTitle}</b><span>Commande {order.reference}</span></div>
+      <h1>Envoyez le montant exact par Mobile Money</h1>
       {#if options.length}
-        <PaymentOptions {options} />
+        <PaymentOptions {options} bind:value={sel} />
+        <p class="hint">Faites le dépôt depuis votre téléphone, puis revenez ici envoyer la capture du SMS de confirmation.</p>
       {:else}
         <p class="note">Aucun numéro de dépôt n’est disponible pour le moment. Contactez l’organisation.</p>
       {/if}
+      {#if unstable}<p class="note">Connexion instable : nouvelle tentative en cours…</p>{/if}
+    </div>
+    <div class="dock">
       {#if order.reservedUntil}
         <p class="rsv">
           <Icon name="clock" />
           <span>
-            {#if left !== null && left > 0}Vos places sont réservées jusqu’à <b>{formatTime(order.reservedUntil)}</b> · il reste <b class="cd">{hms(left)}</b>
+            {#if left !== null && left > 0}Places réservées jusqu’à <b>{formatTime(order.reservedUntil)}</b> · <b class="cd">{hms(left)}</b>
             {:else}Le délai de réservation est écoulé. Si vous avez déjà payé, envoyez votre preuve.{/if}
           </span>
         </p>
       {/if}
       {#if sending}
         <p class="note" role="status">Preuve envoyée, mise à jour de votre commande…</p>
-      {:else if showForm}
-        <ProofForm {reference} {token} {options} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} />
       {:else}
         <Button block onclick={() => (showForm = true)}>J’ai effectué le dépôt</Button>
       {/if}
-      {#if unstable}<p class="note">Connexion instable : nouvelle tentative en cours…</p>{/if}
     </div>
+    {#if showForm}
+      <ProofForm {reference} {token} {options} initialNetwork={selNet} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} />
+    {/if}
 
   {:else if manual && status === 'AWAITING_VERIFICATION'}
     <div class="center">
+      <div class="steps"><DepositSteps done={2} waiting /></div>
       <div class="big wait"><Icon name="clock" /></div>
       <h1 style="font-size: 28px">Vérification en cours</h1>
       <p>Preuve reçue. Notre équipe vérifie votre dépôt, vous recevrez vos billets par e-mail.</p>
@@ -226,16 +237,18 @@
           <dt>Preuve envoyée</dt><dd>{formatShortDay(proof.submittedAt)}, {formatTime(proof.submittedAt)}</dd>
         </dl>
       {/if}
+      {#if memo?.email}<p class="note">Billets envoyés à <b>{memo.email}</b></p>{/if}
       <p class="note">Vos places restent réservées.</p>
       {#if unstable}<p class="note">Connexion instable : nouvelle tentative en cours…</p>{/if}
       {#if sending}
         <p class="note" role="status">Preuve envoyée, mise à jour de votre commande…</p>
-      {:else if showForm}
-        <div class="left"><ProofForm {reference} {token} {options} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} /></div>
       {:else}
         <button type="button" class="lk" onclick={() => (showForm = true)}>Renvoyer une preuve</button>
       {/if}
     </div>
+    {#if showForm}
+      <ProofForm {reference} {token} {options} initialNetwork={proof?.network ?? ''} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} />
+    {/if}
 
   {:else if manual && status === 'EXPIRED'}
     <div class="center">
@@ -247,13 +260,14 @@
       <p class="late">Si vous avez déjà payé, envoyez votre preuve : nous traiterons votre cas.</p>
       {#if sending}
         <p class="note" role="status">Preuve envoyée, mise à jour de votre commande…</p>
-      {:else if showForm}
-        <div class="left"><ProofForm {reference} {token} {options} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} /></div>
       {:else}
         <div class="stack"><Button outline block onclick={() => (showForm = true)}>Envoyer ma preuve</Button></div>
       {/if}
       {#if contact}<div class="stack"><Button outline block href={contact} target="_blank">Contacter l’organisation</Button></div>{/if}
     </div>
+    {#if showForm}
+      <ProofForm {reference} {token} {options} onsent={proofSent} onnotfound={linkInvalid} onstale={refresh} onclose={() => (showForm = false)} />
+    {/if}
 
   {:else if pending && offerRetry}
     <div class="center">
@@ -379,8 +393,13 @@
 <style>
   .narrow { max-width: 560px; margin: auto; }
   .mpay { display: flex; flex-direction: column; gap: 16px; }
-  .mpay h1 { margin: 0; font-size: 24px; line-height: 1.25; }
-  .rsv { margin: 0; display: flex; gap: 10px; align-items: flex-start; background: var(--soft); border-radius: 12px; padding: 12px 14px; font-size: 14.5px; color: var(--mut); }
+  .mpay h1 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em; }
+  .sum { display: grid; gap: 2px; background: var(--soft); border-radius: 14px; padding: 12px 14px; font-size: 14px; }
+  .sum span { color: var(--mut); font-size: 13px; }
+  .hint { margin: 0; color: var(--mut); font-size: 14px; line-height: 1.5; }
+  .steps { margin: 4px 0 6px; }
+  .dock { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); margin-top: 16px; padding: 12px 0 calc(14px + env(safe-area-inset-bottom)); display: grid; gap: 10px; z-index: 2; }
+  .rsv { margin: 0; display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--mut); }
   .rsv :global(svg) { width: 20px; height: 20px; color: var(--acc); flex: none; margin-top: 1px; }
   .rsv b { color: var(--ink); }
   .ban.left { margin: 0; text-align: left; }

@@ -68,12 +68,12 @@ const t = await p.locator('section[aria-label="Commande"]').innerText();
 assert.match(t, new RegExp(`Standard\\s*2 × ${F(3000)}\\s*${F(6000)}`)); assert.match(t, new RegExp(`VIP\\s*1 × ${F(10000)}\\s*${F(10000)}`)); assert.match(t, new RegExp(`Total\\s*${F(16000)}`)); ok('lignes et total');
 assert.match(await p.locator('section[aria-label="Participants"]').innerText(), /Afi Dossou\s*Standard/);
 assert.match(await p.locator('section[aria-label="Événement"]').innerText(), /Leadership/); ok('carte événement + participants');
-assert.match(await p.locator('.lead').innerText(), /page sécurisée FedaPay/);
+assert.match(await p.locator('.lead').innerText(), /numéros Mobile Money/);
 assert.match(await p.locator('.mob').innerText(), /Étape 3 sur 3/);
 await p.screenshot({ path: `${OUT}/12-recap.png` });
-assert.equal(await p.getByRole('button', { name: /^Payer/ }).isDisabled(), true); assert.match(await p.locator('.need').first().innerText(), /Acceptez les conditions/); assert.equal((await orders()).length, 0); ok('conditions non cochées : bouton désactivé, pas d’appel');
+assert.equal(await p.getByRole('button', { name: /^Continuer/ }).isDisabled(), true); assert.match(await p.locator('.need').first().innerText(), /Acceptez les conditions/); assert.equal((await orders()).length, 0); ok('conditions non cochées : bouton désactivé, pas d’appel');
 await p.locator('.chk input').check();
-await p.getByRole('button', { name: /^Payer/ }).click();
+await p.getByRole('button', { name: /^Continuer/ }).click();
 await p.waitForSelector('#fed'); assert.equal(p.url(), 'https://checkout.fedapay.test/pay/CMD-0001'); ok('redirection vers checkoutUrl (FedaPay)');
 let o = await orders(); assert.equal(o.length, 1);
 assert.ok(o[0].key.length >= 16 && o[0].key.length <= 80);
@@ -85,7 +85,7 @@ const key1 = o[0].key;
 
 // 4) retour arrière puis nouveau paiement : même clé
 await p.goBack(); await p.waitForSelector('h1:has-text("Vérifiez votre commande")');
-await p.locator('.chk input').check(); await p.getByRole('button', { name: /^Payer/ }).click(); await p.waitForSelector('#fed');
+await p.locator('.chk input').check(); await p.getByRole('button', { name: /^Continuer/ }).click(); await p.waitForSelector('#fed');
 o = await orders(); assert.equal(o.length, 2); assert.equal(o[1].key, key1); assert.equal(p.url(), 'https://checkout.fedapay.test/pay/CMD-0001'); ok('retour + nouveau clic : même Idempotency-Key → même commande');
 assert.notEqual(o[0].body.captchaToken, o[1].body.captchaToken); ok('jeton Turnstile neuf à chaque envoi');
 // 5) contenu modifié → nouvelle clé ; rechargement conserve la saisie
@@ -94,7 +94,7 @@ assert.match(await p.locator('.bar').innerText(), /3 billets/); ok('panier conse
 await add('Standard').click(); await p.getByRole('button', { name: 'Continuer' }).click(); await p.waitForURL('**/coordonnees');
 await p.fill('#pp3', 'Zoé'); await p.fill('#pn3', 'Dossou'); await p.getByRole('button', { name: 'Continuer' }).click(); await p.waitForURL('**/recap');
 await p.reload(); await p.waitForSelector('h1:has-text("Vérifiez votre commande")'); assert.match(await p.locator('section[aria-label="Commande"]').innerText(), /3 × /); ok('rechargement du récap : données conservées');
-await p.locator('.chk input').check(); await p.getByRole('button', { name: /^Payer/ }).click(); await p.waitForSelector('#fed');
+await p.locator('.chk input').check(); await p.getByRole('button', { name: /^Continuer/ }).click(); await p.waitForSelector('#fed');
 o = await orders(); assert.equal(o.length, 3); assert.notEqual(o[2].key, key1); ok('contenu modifié → nouvelle Idempotency-Key');
 
 // 6) erreurs de création
@@ -107,17 +107,17 @@ async function goRecap(last) {
   await p.getByRole('button', { name: 'Continuer' }).click(); await p.waitForURL('**/recap');
   await p.locator('.chk input').check();
 }
-await goRecap('Quota'); await p.getByRole('button', { name: /^Payer/ }).click();
+await goRecap('Quota'); await p.getByRole('button', { name: /^Continuer/ }).click();
 await p.waitForSelector('.ban'); assert.match(await p.locator('.ban').innerText(), /plus assez de places/); assert.equal(await p.locator('.ban a').getAttribute('href'), '/evenements/leadership-impact/billets');
-assert.equal(await p.getByRole('button', { name: /^Payer/ }).isDisabled(), false); await p.screenshot({ path: `${OUT}/13-erreur-quota.png` }); ok('409 QUOTA_EXCEEDED : message + lien « Modifier mes billets »');
-await goRecap('Provider'); await p.getByRole('button', { name: /^Payer/ }).click(); await p.waitForSelector('.ban');
+assert.equal(await p.getByRole('button', { name: /^Continuer/ }).isDisabled(), false); await p.screenshot({ path: `${OUT}/13-erreur-quota.png` }); ok('409 QUOTA_EXCEEDED : message + lien « Modifier mes billets »');
+await goRecap('Provider'); await p.getByRole('button', { name: /^Continuer/ }).click(); await p.waitForSelector('.ban');
 assert.match(await p.locator('.ban').innerText(), /Aucune place n’a été retenue/); ok('502 : réessayer possible');
 const before = (await orders()).length;
-await p.getByRole('button', { name: /^Payer/ }).click(); await p.waitForTimeout(600);
+await p.getByRole('button', { name: /^Continuer/ }).click(); await p.waitForTimeout(600);
 const after = await orders(); assert.equal(after.length, before + 1); assert.notEqual(after.at(-1).body.captchaToken, after.at(-2).body.captchaToken); ok('après erreur : jeton Turnstile renouvelé');
-await goRecap('Captcha'); await p.getByRole('button', { name: /^Payer/ }).click(); await p.waitForSelector('.ban'); assert.match(await p.locator('.ban').innerText(), /anti-robot/); ok('400 CAPTCHA_FAILED');
-await goRecap('Rate'); await p.getByRole('button', { name: /^Payer/ }).click(); await p.waitForSelector('.ban'); assert.match(await p.locator('.ban').innerText(), /dans 12 secondes/); ok('429 : délai Retry-After');
-await goRecap('Invalid'); await p.getByRole('button', { name: /^Payer/ }).click(); await p.waitForURL('**/coordonnees');
+await goRecap('Captcha'); await p.getByRole('button', { name: /^Continuer/ }).click(); await p.waitForSelector('.ban'); assert.match(await p.locator('.ban').innerText(), /anti-robot/); ok('400 CAPTCHA_FAILED');
+await goRecap('Rate'); await p.getByRole('button', { name: /^Continuer/ }).click(); await p.waitForSelector('.ban'); assert.match(await p.locator('.ban').innerText(), /dans 12 secondes/); ok('429 : délai Retry-After');
+await goRecap('Invalid'); await p.getByRole('button', { name: /^Continuer/ }).click(); await p.waitForURL('**/coordonnees');
 assert.equal(await p.locator('#pp0-e').innerText(), 'Prénom invalide côté serveur.'); await p.screenshot({ path: `${OUT}/14-422.png` }); ok('422 : retour aux coordonnées, erreur sous le bon champ');
 
 // 7) gardes

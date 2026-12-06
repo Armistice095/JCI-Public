@@ -38,18 +38,18 @@ await fetch(A + '/__reset');
     buyer: { firstName: 'Koffi', lastName: l, phone: '+22997000000', email: 'k@exemple.bj' },
     holders: [{ firstName: 'Koffi', lastName: l }, { firstName: 'Afi', lastName: 'Dossou' }]
   })), last);
-  const pay = async () => { await p.goto(B + '/evenements/leadership-impact/recap'); await p.locator('.chk input').check(); await p.getByRole('button', { name: /^Payer/ }).click(); };
+  const pay = async () => { await p.goto(B + '/evenements/leadership-impact/recap'); await p.locator('.chk input').check(); await p.getByRole('button', { name: /^Continuer/ }).click(); };
 
   await seed('Manual'); await pay();
   await p.waitForURL(`**/commande/CMD-M-PEND?token=${TOKEN}`);
   assert.equal((await calls()).filter((c) => c.path.endsWith('/orders') && c.method === 'POST').length, 1);
   assert.ok(!p.url().includes('fedapay'), 'pas de redirection vers FedaPay');
   ok('MANUAL : pas de redirection, envoi vers /commande/{reference}?token=…');
-  await p.waitForSelector('h1:has-text("Étape 1")');
+  await p.waitForSelector('h1:has-text("Envoyez le montant exact")');
   assert.ok(p.url().includes('token='), 'le jeton reste dans l’adresse de suivi');
   ok('le jeton reste dans l’adresse de suivi (retour d’onglet / rechargement possibles)');
   assert.equal(await p.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('mmmmmmmm')), false); ok('jeton absent de localStorage et sessionStorage');
-  await p.reload(); await p.waitForSelector('h1:has-text("Étape 1")'); ok('rechargement : la commande se rouvre (jeton dans l’adresse)');
+  await p.reload(); await p.waitForSelector('h1:has-text("Envoyez le montant exact")'); ok('rechargement : la commande se rouvre (jeton dans l’adresse)');
 
   await seed('NoNetwork'); await pay(); await p.waitForSelector('.ban');
   assert.equal(await p.locator('.ban').innerText(), 'Le paiement n’est pas disponible pour ce montant. Contactez l’organisation.'); ok('503 PAYMENT_PROVIDER_ERROR : message demandé');
@@ -61,14 +61,19 @@ await fetch(A + '/__reset');
 // ───────── A2 : page de suivi, PENDING_PAYMENT ─────────
 const ctx = await newCtx(); let p = await page(ctx);
 await fetch(A + '/__reset');
-await p.goto(track('CMD-M-PEND')); await p.waitForSelector('h1:has-text("Étape 1")');
-assert.equal(await p.locator('h1').innerText(), 'Étape 1 : envoyez le montant exact sur le numéro de votre choix');
-const cards = p.locator('article.opt'); assert.equal(await cards.count(), 2);
+await p.goto(track('CMD-M-PEND')); await p.waitForSelector('h1:has-text("Envoyez le montant exact")');
+assert.equal(await p.locator('h1').innerText(), 'Envoyez le montant exact par Mobile Money');
+assert.match(await p.locator('ol.steps').innerText(), /Envoyer[\s\S]*Preuve[\s\S]*Billets/); ok('étapes Envoyer / Preuve / Billets + titre');
+assert.match(await p.locator('.sum').innerText(), /Leadership & Impact[\s\S]*CMD-M-PEND/); ok('résumé : événement + référence');
+const cards = p.locator('article.opt'); assert.equal(await cards.count(), 1);
+assert.deepEqual(await p.locator('.seg button').allInnerTexts(), ['MTN', 'Moov']);
 const mtn = nb(await cards.nth(0).innerText());
 assert.match(mtn, /MTN MoMo/); assert.match(mtn, /\+2290197000000/); assert.match(mtn, /JCI Comé Excellence/); assert.match(mtn, /6 225 FCFA/); assert.match(mtn, /dont 225 FCFA de frais de retrait/);
-assert.doesNotMatch(nb(await cards.nth(1).innerText()), /frais de retrait/); // frais = 0 : pas de ligne « dont 0 FCFA »
-assert.match(nb(await cards.nth(1).innerText()), /6 000 FCFA/);
-ok('une carte par réseau : label, numéro, titulaire, montant en gras, « dont X FCFA de frais de retrait »');
+await p.getByRole('button', { name: 'Moov', exact: true }).click();
+assert.doesNotMatch(nb(await cards.nth(0).innerText()), /frais de retrait/); // frais = 0 : pas de ligne « dont 0 FCFA »
+assert.match(nb(await cards.nth(0).innerText()), /6 000 FCFA/); assert.match(nb(await cards.nth(0).innerText()), /\+2290196000000/);
+await p.getByRole('button', { name: 'MTN', exact: true }).click();
+ok('un réseau à la fois : sélecteur MTN/Moov, carte (label, numéro, titulaire, montant en gras, frais de retrait)');
 assert.equal(await p.locator('article.opt .a').first().evaluate((e) => getComputedStyle(e).fontWeight), '700'); ok('montant à envoyer en gras');
 await cards.nth(0).getByRole('button', { name: /Copier le numéro/ }).click();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), '+2290197000000'); ok('« Copier » le numéro');
@@ -76,30 +81,33 @@ await cards.nth(0).getByRole('button', { name: /Copier le montant/ }).click();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), '6225'); ok('« Copier » le montant (chiffres seuls)');
 assert.match(await cards.nth(0).innerText(), /Copié/); ok('retour visuel « Copié ✓ »');
 const rsv = nb(await p.locator('.rsv').innerText());
-assert.match(rsv, /Vos places sont réservées jusqu’à \d{2}h\d{2}/); assert.match(rsv, /il reste 1:59:\d{2}/); ok('« Vos places sont réservées jusqu’à HH:mm » + compte à rebours (h:mm:ss)');
+assert.match(rsv, /Places réservées jusqu’à \d{2}h\d{2}/); assert.match(rsv, /1:59:\d{2}/); ok('« Places réservées jusqu’à HH:mm » + compte à rebours (h:mm:ss)');
+const dk = await p.locator('.dock').boundingBox(); assert.ok(dk.y + dk.height <= 844 + 1, 'barre fixe visible sans défiler'); ok('barre fixe (délai + « J’ai effectué le dépôt ») visible en bas de l’écran');
 assert.equal(await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).count(), 1);
 assert.ok(await overflow(p), 'pas de défilement horizontal sur mobile'); ok('mobile 390 px : pas de débordement horizontal');
 await p.screenshot({ path: `${OUT}/20-manuel-instructions.png`, fullPage: true });
 
 // polling PENDING : 3 s
-await p.clock.install(); await p.reload(); await p.waitForSelector('h1:has-text("Étape 1")');
+await p.clock.install(); await p.reload(); await p.waitForSelector('h1:has-text("Envoyez le montant exact")');
 let n0 = await gets('CMD-M-PEND'); await p.clock.runFor(2000); await p.waitForTimeout(300); assert.equal(await gets('CMD-M-PEND'), n0);
 await p.clock.runFor(1500); await p.waitForTimeout(400); assert.equal(await gets('CMD-M-PEND'), n0 + 1); ok('PENDING_PAYMENT : interrogation toutes les 3 s (pas plus vite)');
 
 // ───────── A3 : formulaire de preuve ─────────
 await p.close(); p = await page(ctx);
 await fetch(A + '/__reset');
-await p.goto(track('CMD-M-PEND')); await p.waitForSelector('h1:has-text("Étape 1")');
+await p.goto(track('CMD-M-PEND')); await p.waitForSelector('h1:has-text("Envoyez le montant exact")');
 await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).click();
-await p.waitForSelector('form.pf');
+await p.waitForSelector('dialog[open] form.pf');
+assert.equal(await p.locator('.netrow').innerText().then(nb), 'Réseau utilisé · MTN MoMo\nChanger'); ok('formulaire en panneau modal ; réseau repris de l’écran précédent');
+const sms = async (t) => { if (!(await p.locator('details.sms').evaluate((d) => d.open))) await p.locator('details.sms summary').click(); await p.fill('#pf-sms', t); };
 const send = p.getByRole('button', { name: /^Envoyer$/ });
 assert.equal(await send.isDisabled(), true);
 assert.equal(await p.locator('.need').innerText(), 'Ajoutez la capture d’écran du message de confirmation, ou collez son texte.'); ok('Envoyer désactivé + message tant qu’il n’y a ni capture ni texte');
-await p.fill('#pf-sms', 'Vous avez envoyé 6225 FCFA à JCI. ID 12345'); assert.equal(await send.isDisabled(), false); assert.equal(await p.locator('.need').count(), 0); ok('le texte seul suffit : bouton actif, message retiré');
-await p.fill('#pf-sms', ''); assert.equal(await send.isDisabled(), true);
+await sms('Vous avez envoyé 6225 FCFA à JCI. ID 12345'); assert.equal(await send.isDisabled(), false); assert.equal(await p.locator('.need').count(), 0); ok('le texte seul suffit : bouton actif, message retiré');
+await sms(''); assert.equal(await send.isDisabled(), true);
 // validation : réseau + numéro payeur (obligatoires)
-await p.fill('#pf-sms', 'texte'); await send.click();
-assert.match(await p.locator('form.pf').innerText(), /Choisissez le réseau utilisé pour le dépôt\./); assert.match(await p.locator('form.pf').innerText(), /Champ obligatoire\./); assert.equal((await proofPosts()).length, 0); ok('réseau et numéro payeur obligatoires : erreurs par champ, aucun envoi');
+await sms('texte'); await send.click();
+assert.match(await p.locator('form.pf').innerText(), /Champ obligatoire\./); assert.equal((await proofPosts()).length, 0); ok('numéro payeur obligatoire : erreur sous le champ, aucun envoi');
 await p.fill('#pf-phone', 'abc'); await send.click(); assert.match(await p.locator('form.pf').innerText(), /Numéro de téléphone invalide\./); ok('numéro payeur invalide refusé');
 
 // grosse capture : 3200×2000 PNG bruité (≈ plusieurs Mo) → < 2 Mo, ≤ 1600 px, JPEG
@@ -111,7 +119,7 @@ const big = await p.evaluate(async () => {
   let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000)); return btoa(s);
 });
 const png = Buffer.from(big, 'base64'); assert.ok(png.length > 2 * 1024 * 1024, 'PNG de départ > 2 Mo : ' + png.length);
-await p.fill('#pf-sms', ''); await p.fill('#pf-phone', '+22997123456');
+await sms(''); await p.fill('#pf-phone', '+22997123456');
 await p.locator('input[type=file]').setInputFiles({ name: 'capture.png', mimeType: 'image/png', buffer: png });
 await p.waitForSelector('.prev img'); assert.equal(await p.locator('.prev img').evaluate((i) => i.complete && i.naturalWidth > 0), true);
 assert.ok(await p.locator('.prev img').getAttribute('src').then((s) => s.startsWith('blob:'))); ok('aperçu de la capture choisie');
@@ -125,7 +133,6 @@ assert.match(await p.locator('form.pf').innerText(), /pas de PDF/); assert.equal
 await p.locator('input[type=file]').setInputFiles({ name: 'faux.png', mimeType: 'image/png', buffer: Buffer.from('pas une image') });
 await p.waitForFunction(() => /ne peut pas être lue/.test(document.querySelector('form.pf')?.innerText ?? '')); ok('fichier illisible : message clair');
 await p.locator('input[type=file]').setInputFiles({ name: 'capture.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('.prev img');
-await p.getByRole('radio', { name: /MTN/ }).check();
 await p.screenshot({ path: `${OUT}/21-manuel-formulaire.png`, fullPage: true });
 let upload = null; p.on('request', (r) => { if (r.url().includes('/payment-proof')) upload = r.postDataBuffer(); });
 await send.click(); await p.waitForSelector('h1:has-text("Vérification en cours")');
@@ -159,9 +166,11 @@ await p.close();
 
 // ───────── Erreurs du formulaire ─────────
 p = await page(ctx); await fetch(A + '/__reset');
-await p.goto(track('CMD-M-PEND')); await p.waitForSelector('h1:has-text("Étape 1")');
-await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).click(); await p.getByRole('radio', { name: /Moov/ }).check(); await p.fill('#pf-phone', '+22997123456');
-const tryText = async (t) => { await p.fill('#pf-sms', t); await p.getByRole('button', { name: /^Envoyer$/ }).click(); await p.waitForFunction(() => !document.querySelector('form.pf button[type=submit]')?.getAttribute('aria-busy')); };
+await p.goto(track('CMD-M-PEND')); await p.waitForSelector('h1:has-text("Envoyez le montant exact")');
+await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).click(); await p.waitForSelector('dialog[open] form.pf');
+await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('dialog[open]')); ok('Échap ferme le panneau');
+await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).click(); await p.getByRole('button', { name: 'Changer' }).click(); await p.getByRole('radio', { name: /Moov/ }).check(); await p.fill('#pf-phone', '+22997123456');
+const tryText = async (t) => { await sms(t); await p.getByRole('button', { name: /^Envoyer$/ }).click(); await p.waitForFunction(() => !document.querySelector('form.pf button[type=submit]')?.getAttribute('aria-busy')); };
 const text = () => p.locator('form.pf').innerText();
 await tryText('DUP'); assert.match(await text(), /Ce message de confirmation a déjà été utilisé pour une autre commande\. Si c’est une erreur, contactez l’organisation\./); ok('409 DUPLICATE_REQUEST');
 await tryText('STATE'); assert.match(await text(), /Cette commande n’accepte plus de preuve\. Contactez l’organisation\./); ok('409 INVALID_STATE');
@@ -174,8 +183,8 @@ await p.unroute('**/payment-proof**'); await p.close();
 
 // double clic : un seul envoi
 p = await page(ctx); await fetch(A + '/__reset');
-await p.goto(track('CMD-M-PEND')); await p.waitForSelector('h1:has-text("Étape 1")');
-await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).click(); await p.getByRole('radio', { name: /MTN/ }).check(); await p.fill('#pf-phone', '+22997123456'); await p.fill('#pf-sms', 'SLOW');
+await p.goto(track('CMD-M-PEND')); await p.waitForSelector('h1:has-text("Envoyez le montant exact")');
+await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).click(); await p.fill('#pf-phone', '+22997123456'); await p.locator('details.sms summary').click(); await p.fill('#pf-sms', 'SLOW');
 const b = p.getByRole('button', { name: /^Envoyer$/ }); await b.click(); await b.click({ force: true, timeout: 500 }).catch(() => {});
 assert.equal(await p.locator('form.pf button[type=submit]').isDisabled(), true); await p.waitForSelector('h1:has-text("Vérification en cours")');
 assert.equal((await proofPosts()).length, 1); ok('double clic : bouton désactivé pendant la requête, un seul POST');
@@ -185,15 +194,17 @@ await p.close();
 p = await page(ctx);
 await p.goto(track('CMD-M-REJ')); await p.waitForSelector('.ban');
 assert.equal(await p.locator('.ban').innerText(), 'Votre dépôt n’a pas pu être vérifié : Aucun dépôt reçu de ce numéro');
-assert.equal(await p.locator('article.opt').count(), 2); assert.equal(await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).count(), 1); ok('PENDING_PAYMENT + rejectionReason : bandeau + même écran pour renvoyer une preuve');
+assert.equal(await p.locator('article.opt').count(), 1); assert.equal(await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).count(), 1); ok('PENDING_PAYMENT + rejectionReason : bandeau + même écran pour renvoyer une preuve');
 await p.screenshot({ path: `${OUT}/23-manuel-rejet.png`, fullPage: true });
 
 await p.goto(track('CMD-M-EXP')); await p.waitForSelector('h1:has-text("Le délai est dépassé.")');
 assert.match(await p.locator('main').innerText(), /Si vous avez déjà payé, envoyez votre preuve : nous traiterons votre cas\./);
 assert.equal(await p.getByRole('button', { name: 'Recommencer ma commande' }).count(), 0); ok('EXPIRED : message + invitation à envoyer sa preuve (pas de « Recommencer » sans mémoire de l’événement)');
-await p.getByRole('button', { name: 'Envoyer ma preuve' }).click(); await p.waitForSelector('form.pf');
-assert.equal(await p.locator('.np').count(), 3); ok('EXPIRED : formulaire utilisable, trois réseaux proposés (options vides)');
-await p.fill('#pf-phone', '+22997123456'); await p.getByRole('radio', { name: /Celtiis/ }).check(); await p.fill('#pf-sms', 'ID 999');
+await p.getByRole('button', { name: 'Envoyer ma preuve' }).click(); await p.waitForSelector('dialog[open] form.pf');
+assert.equal(await p.locator('.np').count(), 3);
+await p.fill('#pf-phone', '+22997123456'); await p.locator('details.sms summary').click(); await p.fill('#pf-sms', 'ID 999'); await p.getByRole('button', { name: /^Envoyer$/ }).click();
+assert.match(await p.locator('form.pf').innerText(), /Choisissez le réseau utilisé pour le dépôt\./); ok('sans réseau préchoisi : choix obligatoire'); ok('EXPIRED : formulaire utilisable, trois réseaux proposés (options vides)');
+await p.getByRole('radio', { name: /Celtiis/ }).check();
 await p.getByRole('button', { name: /^Envoyer$/ }).click(); await p.waitForSelector('h1:has-text("Vérification en cours")'); ok('EXPIRED + preuve envoyée → AWAITING_VERIFICATION');
 await p.close();
 

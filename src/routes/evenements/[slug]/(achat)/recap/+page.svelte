@@ -63,7 +63,7 @@
         const limit = interactive ? 180_000 : 40_000; // plus long quand l'acheteur doit agir
         if (Date.now() - start > limit) {
           widgetMode = 'always'; interactive = true; tokenError = false;
-          throw new ApiError(400, 'CAPTCHA_FAILED', 'La vérification de sécurité est lente. Terminez-la dans le cadre ci-dessous, puis appuyez de nouveau sur Payer.');
+          throw new ApiError(400, 'CAPTCHA_FAILED', 'La vérification de sécurité est lente. Terminez-la dans le cadre ci-dessous, puis appuyez de nouveau sur Continuer.');
         }
         await new Promise((r) => setTimeout(r, 200));
       }
@@ -148,7 +148,7 @@
     <div class="main">
       <div>
         <h1>Vérifiez votre commande</h1>
-        <p class="lead">Dernière étape : vous paierez ensuite sur la page sécurisée FedaPay.</p>
+        <p class="lead">Dernière étape : vous recevrez les numéros Mobile Money pour envoyer votre paiement.</p>
       </div>
 
       {#if problem}
@@ -211,7 +211,7 @@
 
       {#if siteKey}
         <div class="cap" class:show={interactive} bind:this={capEl}>
-          {#if interactive}<p class="caph"><Icon name="lock" />Une vérification rapide est nécessaire : cochez la case ci-dessous, puis appuyez sur Payer.</p>{/if}
+          {#if interactive}<p class="caph"><Icon name="lock" />Une vérification rapide est nécessaire : cochez la case ci-dessous, puis appuyez sur Continuer.</p>{/if}
           {#key widgetMode}
             <Turnstile bind:this={ts} {siteKey} appearance={widgetMode}
               ontoken={(t) => { token = t; if (t) { tokenError = false; errorCode = ''; } }}
@@ -227,12 +227,12 @@
       {#each co.lines as l}<div class="sum"><div><b>{l.cat.name}</b><small>{l.n} × {formatXof(l.cat.priceXof)}</small></div><b>{formatXof(l.cat.priceXof * l.n)}</b></div>{/each}
       <div class="sum t"><span>Total</span><b>{formatXof(co.total)}</b></div>
       <Button type="submit" form="f2" block {loading} disabled={loading || !accepted}>
-        {#if loading}{waiting ? 'Vérification…' : 'Redirection…'}{:else}<Icon name="lock" />Payer {formatXof(co.total)}{/if}
+        {#if loading}{waiting ? 'Vérification…' : 'Un instant…'}{:else}Continuer{/if}
       </Button>
       {#if !accepted}<p class="need">Acceptez les conditions pour continuer.</p>{/if}
       <ul class="notes">
-        <li><Icon name="card" />Mobile Money (MTN, Moov) ou carte bancaire, sur la page FedaPay.</li>
-        <li><Icon name="clock" />Vos places sont retenues quelques minutes pour finaliser le paiement.</li>
+        <li><Icon name="card" />Paiement par dépôt Mobile Money : les numéros s’affichent à l’étape suivante.</li>
+        <li><Icon name="clock" />Vos places sont retenues pendant que vous finalisez le paiement.</li>
       </ul>
     </aside>
   </div>
@@ -240,7 +240,7 @@
   <div class="mbar">
     <BottomBar>
       <div><small>Total</small><strong>{formatXof(co.total)}</strong></div>
-      <Button type="submit" form="f2" {loading} disabled={loading || !accepted}>{loading ? (waiting ? 'Vérification…' : 'Redirection…') : 'Payer'}</Button>
+      <Button type="submit" form="f2" {loading} disabled={loading || !accepted}>{loading ? (waiting ? 'Vérification…' : 'Un instant…') : 'Continuer'}</Button>
     </BottomBar>
     {#if !accepted}<p class="need nb">Acceptez les conditions pour continuer.</p>{/if}
   </div>
