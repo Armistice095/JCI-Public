@@ -82,11 +82,15 @@ assert.equal(await p.evaluate(() => navigator.clipboard.readText()), '6225'); ok
 assert.match(await cards.nth(0).innerText(), /Copié/); ok('retour visuel « Copié ✓ »');
 const rsv = nb(await p.locator('.rsv').innerText());
 assert.match(rsv, /Places réservées jusqu’à \d{2}h\d{2}/); assert.match(rsv, /1:59:\d{2}/); ok('« Places réservées jusqu’à HH:mm » + compte à rebours (h:mm:ss)');
-const dk = await p.locator('.dock').boundingBox(); assert.ok(dk.y + dk.height <= 844 + 1, 'barre fixe visible sans défiler'); ok('barre fixe (délai + « J’ai effectué le dépôt ») visible en bas de l’écran');
+const dk = await p.locator('.paydock').boundingBox(); assert.ok(dk.y + dk.height <= 844 + 1, 'barre fixe visible sans défiler'); ok('barre fixe (délai + « J’ai effectué le dépôt ») visible en bas de l’écran');
 assert.equal(await p.getByRole('button', { name: 'J’ai effectué le dépôt' }).count(), 1);
 assert.ok(await overflow(p), 'pas de défilement horizontal sur mobile'); ok('mobile 390 px : pas de débordement horizontal');
 await p.screenshot({ path: `${OUT}/20-manuel-instructions.png`, fullPage: true });
 
+// bureau : la barre (délai + bouton) reste visible aussi
+{ const d = await ctx.newPage(); await d.setViewportSize({ width: 1360, height: 900 }); await d.goto(track('CMD-M-PEND')); await d.waitForSelector('.paydock');
+  const bb = await d.locator('.paydock').boundingBox(); assert.ok(bb && bb.y + bb.height <= 900 + 1 && bb.height > 40, 'barre visible en bureau');
+  assert.equal(await d.getByRole('button', { name: 'J’ai effectué le dépôt' }).isVisible(), true); ok('bureau 1360 px : barre « J’ai effectué le dépôt » visible'); await d.close(); }
 // polling PENDING : 3 s
 await p.clock.install(); await p.reload(); await p.waitForSelector('h1:has-text("Envoyez le montant exact")');
 let n0 = await gets('CMD-M-PEND'); await p.clock.runFor(2000); await p.waitForTimeout(300); assert.equal(await gets('CMD-M-PEND'), n0);
