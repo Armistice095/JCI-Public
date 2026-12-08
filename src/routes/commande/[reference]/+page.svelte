@@ -204,7 +204,7 @@
       {/if}
       {#if unstable}<p class="note">Connexion instable : nouvelle tentative en cours…</p>{/if}
     </div>
-    <div class="dock">
+    <div class="paydock">
       {#if order.reservedUntil}
         <p class="rsv">
           <Icon name="clock" />
@@ -398,7 +398,7 @@
   .sum span { color: var(--mut); font-size: 13px; }
   .hint { margin: 0; color: var(--mut); font-size: 14px; line-height: 1.5; }
   .steps { margin: 4px 0 6px; }
-  .dock { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); margin-top: 16px; padding: 12px 0 calc(14px + env(safe-area-inset-bottom)); display: grid; gap: 10px; z-index: 2; }
+  .paydock { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); margin-top: 16px; padding: 12px 0 calc(14px + env(safe-area-inset-bottom)); display: grid; gap: 10px; z-index: 2; }
   .rsv { margin: 0; display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--mut); }
   .rsv :global(svg) { width: 20px; height: 20px; color: var(--acc); flex: none; margin-top: 1px; }
   .rsv b { color: var(--ink); }
